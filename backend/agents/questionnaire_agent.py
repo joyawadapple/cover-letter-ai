@@ -73,6 +73,25 @@ INITIAL_QUESTIONS = [
 ]
 
 
+_FALLBACK_QUESTIONS = [
+    FollowUpQuestion(
+        key="motivation",
+        question="What specifically draws you to this company and role?",
+        context="motivation",
+    ),
+    FollowUpQuestion(
+        key="relevant_project",
+        question="Describe a project most relevant to this position and your impact on it.",
+        context="experience",
+    ),
+    FollowUpQuestion(
+        key="work_style",
+        question="How would you describe your working style and what environment helps you do your best work?",
+        context="culture fit",
+    ),
+]
+
+
 async def generate_followup_questions(
     claude: ClaudeClient,
     initial_answers: dict,
@@ -90,5 +109,9 @@ async def generate_followup_questions(
                     context=item.get("context", ""),
                 )
             )
+    questions = questions[:3]  # cap at 3
+    if not questions:
+        log.warning("followup_questions_empty_using_fallback")
+        return _FALLBACK_QUESTIONS
     log.info("followup_questions_generated", count=len(questions))
-    return questions[:3]  # cap at 3
+    return questions

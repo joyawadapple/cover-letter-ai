@@ -1,3 +1,4 @@
+import asyncio
 import logging
 from contextlib import asynccontextmanager
 
@@ -32,6 +33,12 @@ log = structlog.get_logger()
 async def lifespan(app: FastAPI):
     log.info("startup", model_fast=settings.model_fast, model_quality=settings.model_quality)
 
+    if settings.search_provider == "tavily" and not settings.tavily_api_key:
+        log.warning(
+            "startup_warning",
+            message="TAVILY_API_KEY is not set. Pipeline runs will fail unless SEARCH_PROVIDER is changed to 'claude'.",
+        )
+
     claude = ClaudeClient()
 
     # Inject services into routers
@@ -40,8 +47,19 @@ async def lifespan(app: FastAPI):
     pipeline.set_services(session_manager, claude)
     health.set_services(session_manager)
 
+    async def _cleanup_loop():
+        while True:
+            await asyncio.sleep(3600)  # run every hour
+            removed = session_manager.cleanup(max_age_seconds=7200)
+            if removed:
+                log.info("periodic_cleanup", sessions_removed=removed)
+
+    cleanup_task = asyncio.create_task(_cleanup_loop())
+
     log.info("ready")
     yield
+
+    cleanup_task.cancel()
     log.info("shutdown")
 
 

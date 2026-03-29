@@ -41,8 +41,8 @@ Set `SEARCH_PROVIDER` in `.env`:
 - **haiku for fast steps, sonnet for generation** — optimal cost/quality tradeoff
 - **Distillation before generation** — prevents raw noisy web content from polluting the generation prompt
 - **Regenerate reuses research** — the expensive I/O step is cached in session state; tone changes only re-run generation + evaluation
-- **Graceful degradation** — evaluation failure returns default 5.0 scores; empty search results produce a role-focused letter rather than erroring out
-- **Word count retry** — if the generated letter is under 300 words, one automatic retry is attempted before delivery
+- **Graceful degradation** — evaluation failure returns default 5.0 scores; if Tavily returns no results, the pipeline falls back to Claude web search before generating
+- **Word count retry** — if the generated letter is under 450 words, one automatic retry is triggered; transient API errors (rate limit, timeout, connection drop) also trigger an automatic retry with backoff
 - **SSE over WebSockets** — unidirectional streaming is sufficient; simpler setup, no handshake overhead
 
 ---

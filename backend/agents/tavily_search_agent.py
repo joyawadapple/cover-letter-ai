@@ -18,6 +18,7 @@ def _domain(url: str) -> str:
 _MAX_RESULTS_PER_QUERY = 7
 _SEARCH_DELAY = 0.5   # Tavily doesn't rate-limit like DDG — short delay is enough
 _SNIPPET_MAX_CHARS = 500
+_SEARCH_TIMEOUT = 10.0  # seconds per Tavily API call
 
 
 def _to_result(item: dict) -> ResearchResult:
@@ -49,11 +50,14 @@ async def run_tavily_search(
     for query, label in queries:
         await emit("log", {"level": "info", "message": f"Searching [{label}]: {query}"})
         try:
-            response = await client.search(
-                query,
-                max_results=_MAX_RESULTS_PER_QUERY,
-                search_depth="basic",
-                include_answer=False,
+            response = await asyncio.wait_for(
+                client.search(
+                    query,
+                    max_results=_MAX_RESULTS_PER_QUERY,
+                    search_depth="basic",
+                    include_answer=False,
+                ),
+                timeout=_SEARCH_TIMEOUT,
             )
             results = [_to_result(r) for r in response.get("results", []) if r.get("content")]
             all_results.extend(results)
@@ -75,7 +79,10 @@ async def run_tavily_search(
         else:
             await emit("log", {"level": "info", "message": f"Fetching company website via Tavily: {url}"})
             try:
-                response = await client.extract(urls=[url])
+                response = await asyncio.wait_for(
+                    client.extract(urls=[url]),
+                    timeout=_SEARCH_TIMEOUT,
+                )
                 extracted = (response.get("results") or [{}])[0]
                 content = (extracted.get("raw_content") or "").strip()
                 if content:

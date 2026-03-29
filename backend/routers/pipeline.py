@@ -133,9 +133,18 @@ async def _run_pipeline(session_id: str, tone: str, reuse_research: bool = False
 
             from models.schemas import ResearchResult
             results_objs = [ResearchResult(**r) for r in state.research_results]
-            company_profile = await distill_context(
-                _claude, results_objs, company_name, job_title, emit,
-            )
+            if results_objs:
+                company_profile = await distill_context(
+                    _claude, results_objs, company_name, job_title, emit,
+                )
+            else:
+                await emit("log", {"level": "warn", "message": "No Tavily results — falling back to Claude web search for company context"})
+                try:
+                    company_profile = await run_claude_search(_claude, company_name, job_title, company_url, emit)
+                except Exception as fallback_exc:
+                    log.warning("claude_search_fallback_failed", error=str(fallback_exc))
+                    from models.schemas import CompanyProfile
+                    company_profile = CompanyProfile()
             state.company_profile = company_profile.model_dump()
             metrics.results_used = company_profile.sources_used
             metrics.avg_relevance_score = (
@@ -300,6 +309,12 @@ async def run_pipeline(session_id: str, body: RunPipelineRequest):
 
     if not session.state.questionnaire_complete:
         raise HTTPException(status_code=400, detail="Questionnaire not complete")
+
+    if settings.search_provider == "tavily" and not settings.tavily_api_key:
+        raise HTTPException(
+            status_code=400,
+            detail="TAVILY_API_KEY is not configured. Set it in backend/.env or switch SEARCH_PROVIDER to 'claude'.",
+        )
 
     if session.state.pipeline_status == "running":
         raise HTTPException(status_code=409, detail="Pipeline already running")

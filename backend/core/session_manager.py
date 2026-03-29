@@ -1,4 +1,5 @@
 import asyncio
+import time
 import uuid
 from dataclasses import dataclass, field
 from typing import Any
@@ -39,6 +40,7 @@ class PipelineSession:
     event_queue: asyncio.Queue = field(default_factory=asyncio.Queue)
     pipeline_task: asyncio.Task | None = None
     metrics: SessionMetrics = field(default_factory=lambda: SessionMetrics(session_id=""))
+    created_at: float = field(default_factory=time.time)
 
     def __post_init__(self):
         self.metrics = SessionMetrics(session_id=self.session_id)
@@ -78,6 +80,20 @@ class SessionManager:
             1 for s in self._sessions.values()
             if s.state.pipeline_status == "running"
         )
+
+    def cleanup(self, max_age_seconds: int = 7200) -> int:
+        """Remove sessions older than max_age_seconds that are not actively running."""
+        now = time.time()
+        expired = [
+            sid for sid, s in self._sessions.items()
+            if now - s.created_at > max_age_seconds
+            and s.state.pipeline_status != "running"
+        ]
+        for sid in expired:
+            del self._sessions[sid]
+        if expired:
+            log.info("sessions_cleaned_up", count=len(expired))
+        return len(expired)
 
 
 session_manager = SessionManager()

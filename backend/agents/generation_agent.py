@@ -1,6 +1,8 @@
+import asyncio
 import time
 
 import structlog
+from anthropic import APIConnectionError, APITimeoutError, InternalServerError, RateLimitError
 
 from core.claude_client import ClaudeClient
 from models.schemas import CompanyProfile
@@ -11,6 +13,8 @@ log = structlog.get_logger()
 _WORD_COUNT_MIN = 450
 _WORD_COUNT_MAX = 650
 _RETRY_THRESHOLD = _WORD_COUNT_MIN  # retry once if below the minimum
+_STREAM_RETRYABLE = (RateLimitError, APITimeoutError, APIConnectionError, InternalServerError)
+_STREAM_MAX_RETRIES = 2
 
 
 async def _stream_once(
@@ -19,15 +23,30 @@ async def _stream_once(
     messages: list[dict],
     emit,
 ) -> tuple[str, int, float]:
-    full_letter = ""
-    token_count = 0
-    start_time = time.time()
-    async for token in claude.stream(system, messages, max_tokens=2000):
-        full_letter += token
-        token_count += 1
-        await emit("letter_token", {"token": token})
-    elapsed = time.time() - start_time
-    return full_letter, token_count, elapsed
+    for attempt in range(1, _STREAM_MAX_RETRIES + 1):
+        full_letter = ""
+        token_count = 0
+        start_time = time.time()
+        try:
+            async for token in claude.stream(system, messages, max_tokens=2000):
+                full_letter += token
+                token_count += 1
+                await emit("letter_token", {"token": token})
+            elapsed = time.time() - start_time
+            return full_letter, token_count, elapsed
+        except _STREAM_RETRYABLE as exc:
+            if attempt < _STREAM_MAX_RETRIES:
+                log.warning("stream_transient_error_retrying", attempt=attempt, error=str(exc))
+                await emit("log", {
+                    "level": "warn",
+                    "message": f"Streaming interrupted ({exc.__class__.__name__}) — retrying...",
+                })
+                if token_count > 0:
+                    await emit("letter_reset", {})
+                await asyncio.sleep(2 ** attempt)
+            else:
+                raise
+    raise RuntimeError("stream retry loop exhausted")  # unreachable
 
 
 def _post_process(text: str) -> str:
