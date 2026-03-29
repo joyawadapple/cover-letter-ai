@@ -1,0 +1,21 @@
+# Environment — never commit secrets
+backend/.env
+
+# Claude Code local config
+.claude/settings.local.json
+
+# Python
+backend/.venv/
+backend/__pycache__/
+backend/**/__pycache__/
+backend/*.pyc
+backend/.pytest_cache/
+backend/htmlcov/
+backend/.coverage
+
+# Node
+frontend/node_modules/
+frontend/dist/
+
+# macOS
+.DS_Store
